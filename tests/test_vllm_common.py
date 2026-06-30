@@ -56,3 +56,42 @@ def test_estimate_vram_handles_auto_max_model_len():
     # auto_detect=False keeps this offline; the max_model_len guard still runs.
     est = _recipe().estimate_vram(auto_detect=False)
     assert est is not None
+
+
+def _diffusion_recipe():
+    return Recipe.from_dict(
+        {
+            "name": "diffgemma",
+            "model": "nvidia/diffusiongemma-26B-A4B-it-NVFP4",
+            "runtime": "vllm",
+            "defaults": {"diffusion_config": '{"canvas_length": 256, "max_denoising_steps": 48}'},
+        }
+    )
+
+
+def test_diffusion_config_flows_to_command():
+    """DiffusionGemma's ``diffusion_config`` renders to ``--diffusion-config``.
+
+    The value is JSON containing spaces, so it must be shell-quoted as a single
+    argument — the serve command is executed via bash, where an unquoted JSON
+    object would be brace-expanded and word-split.
+    """
+    cmd = VllmDistributedRuntime().generate_command(_diffusion_recipe(), {}, is_cluster=False)
+    assert "--diffusion-config '{\"canvas_length\": 256, \"max_denoising_steps\": 48}'" in cmd
+
+
+def test_diffusion_config_flows_to_ray_command():
+    """The vllm-ray path also emits a shell-quoted ``--diffusion-config``."""
+    cmd = VllmRayRuntime().generate_command(_diffusion_recipe(), {}, is_cluster=False)
+    assert "--diffusion-config '{\"canvas_length\": 256, \"max_denoising_steps\": 48}'" in cmd
+
+
+def test_scalar_flag_values_are_not_quoted():
+    """Quoting flag values is a no-op for plain scalars (no behavior change for
+    existing recipes): ``--max-model-len 4096`` stays unquoted."""
+    recipe = Recipe.from_dict(
+        {"name": "t", "model": "m", "runtime": "vllm", "defaults": {"max_model_len": 4096}}
+    )
+    cmd = VllmDistributedRuntime().generate_command(recipe, {}, is_cluster=False)
+    assert "--max-model-len 4096" in cmd
+    assert "'4096'" not in cmd

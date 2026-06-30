@@ -201,6 +201,7 @@ Explicit `runtime` always wins. Command-hint detection only fires when `runtime`
 | `quantization`           | `--quantization`           | `--quantization`        | —                    | —                     | (auto)                | Quantization method               |
 | `trust_remote_code`      | `--trust-remote-code`      | `--trust-remote-code`   | —                    | `--trust_remote_code` | (no-op)               | Allow remote code                 |
 | `kv_cache_dtype`         | `--kv-cache-dtype`         | `--kv-cache-dtype`      | —                    | via extra config      | `--kv-cache-dtype`    | KV cache dtype                    |
+| `diffusion_config`       | `--diffusion-config`       | —                       | —                    | —                     | —                     | Diffusion LLM block/canvas tuning (JSON) |
 
 Any key can appear in `defaults` — there is no fixed schema. Runtime-specific keys (e.g. `tool_call_parser`, `ctx_size`,
 `n_gpu_layers`, `reasoning_parser`) are passed through to command template substitution.
@@ -221,6 +222,35 @@ defaults:
   high_speed_swap_qd: 8                           # io_uring submission queue depth
   high_speed_swap_cache_blocks_per_seq: 64       # per-sequence HBM cache cap
 ```
+
+#### DiffusionGemma (diffusion LLM)
+
+DiffusionGemma is a block-diffusion LLM served by vLLM (the `diffusion_gemma` architecture, shipped in the
+`vllm/vllm-openai:gemma` images). Unlike autoregressive models, it fills a fixed-length *canvas* and refines the whole
+block over a number of denoising steps. The `diffusion_config` key maps to vLLM's `--diffusion-config` and accepts a
+JSON object — sparkrun shell-quotes the value, so write it as a normal JSON string:
+
+```yaml
+model: nvidia/diffusiongemma-26B-A4B-it-NVFP4
+runtime: vllm
+container: vllm/vllm-openai:gemma-aarch64-cu130   # arm64 + CUDA 13 build for DGX Spark (GB10)
+env:
+  VLLM_USE_V2_MODEL_RUNNER: "1"
+defaults:
+  dtype: auto
+  max_model_len: 262144            # full context; served on a single GB10 (fp8 KV cache)
+  gpu_memory_utilization: 0.70
+  max_num_seqs: 4
+  max_num_batched_tokens: 8192
+  diffusion_config: '{"canvas_length": 256, "max_denoising_steps": 48}'
+```
+
+- **Validated on a DGX Spark GB10**: serves `/v1/chat/completions` at the full 262144-token context, with the model's
+  fp8 KV cache. Measured ~100–190 tok/s single-stream and ~270 tok/s aggregate at concurrency 4 (block-diffusion latency
+  is not directly comparable to autoregressive tok/s — the canvas is refined over the denoising steps).
+- **`canvas_length`** trades latency for throughput: a smaller canvas (e.g. `128`) returns the first block sooner;
+  larger canvases favor long outputs. `max_denoising_steps` controls refinement quality vs. speed.
+- DiffusionGemma ignores repetition/frequency/presence penalties — vLLM logs a warning and drops them per request.
 
 ---
 

@@ -91,6 +91,7 @@ VLLM_FLAG_MAP = {
     "served_model_name": "--served-model-name",
     "dtype": "--dtype",
     "quantization": "--quantization",
+    "diffusion_config": "--diffusion-config",
     "enforce_eager": "--enforce-eager",
     "enable_prefix_caching": "--enable-prefix-caching",
     "trust_remote_code": "--trust-remote-code",

@@ -9,6 +9,8 @@ from typing import Any, TYPE_CHECKING
 
 from scitrera_app_framework import Plugin, Variables, ext_parse_bool
 
+from sparkrun.utils.shell import quote
+
 if TYPE_CHECKING:
     from sparkrun.core.config import SparkrunConfig
     from sparkrun.core.recipe import Recipe
@@ -426,7 +428,12 @@ class RuntimePlugin(Plugin):
                 if ext_parse_bool(value):
                     parts.append(flag)
             else:
-                parts.extend([flag, str(value)])
+                # Shell-quote the value: the rendered command is executed via
+                # ``bash``, so values containing spaces or shell metacharacters
+                # (e.g. a JSON ``--diffusion-config '{...}'``) must be quoted to
+                # survive intact.  ``quote`` is a no-op for plain scalar values
+                # (numbers, identifiers, paths), so existing flags are unchanged.
+                parts.extend([flag, str(quote(str(value)))])
         return parts
 
     @staticmethod
